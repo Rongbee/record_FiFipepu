@@ -199,6 +199,19 @@
 	  font-weight: normal;
 	}
 
+    .quick-stats { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:0 0 14px; }
+    .quick-stats .today-total, .quick-stats .last-record { margin:0; min-height:76px; display:flex; flex-direction:column; justify-content:center; }
+    .quick-stats .today-total-value { font-size:24px; }
+    .quick-stats .last-record { gap:5px; }
+    .quick-stats .last-record strong { font-size:20px; }
+    .dashboard { margin: 0 0 18px; background: #594b43; padding: 16px; border-radius: 22px; color: white; }
+    .dashboard-title { text-align:center; font-size:20px; font-weight:bold; margin-bottom:12px; }
+    .last-record { background:#35302c; border-radius:16px; padding:12px; text-align:center; margin-bottom:12px; color:#f7dfb0; font-size:16px; }
+    .daily-list { display:grid; gap:8px; }
+    .daily-row { display:grid; grid-template-columns:1.1fr 1fr 1fr; gap:6px; background:#35302c; padding:10px 8px; border-radius:12px; text-align:center; font-size:13px; color:#eee; }
+    .daily-row.head { color:#cfc3bb; font-size:12px; background:transparent; padding:0 8px; }
+    .dashboard-status { text-align:center; color:#cfc3bb; font-size:12px; margin-top:8px; }
+
     /* =========================
        餵奶按鈕區
        ========================= */
@@ -532,6 +545,13 @@
     <div class="title">
       👶 霏寶紀錄器
     </div>
+    <div class="quick-stats" aria-label="今日摘要">
+      <div class="today-total">
+        <div class="today-total-label">今日總奶量</div>
+        <div class="today-total-value"><span id="todayTotal">0</span><span class="today-total-unit"> CC</span></div>
+      </div>
+      <div class="last-record">上次餵奶<strong id="lastRecordTime">載入中…</strong></div>
+    </div>
 
 
     <!-- =====================
@@ -589,19 +609,9 @@
 
 
       </div>
-	  <!-- 今日總奶量 -->
-	  <div class="today-total">
-	  <div class="today-total-label">
-		今日總奶量
 	  </div>
 
-	  <div class="today-total-value">
-		<span id="todayTotal">0</span>
-		<span class="today-total-unit">CC</span>
-	  </div>
-	  </div>
 
-    </div>
 
 
     <!-- =====================
@@ -704,6 +714,13 @@
     </div>
 
 
+
+    <section class="dashboard" aria-label="近五日餵奶統計">
+      <div class="dashboard-title">📊 近五日餵奶紀錄</div>
+      <div class="daily-list" id="dailySummary"><div class="daily-row head"><span>日期</span><span>奶量</span><span>餵奶次數</span></div></div>
+      <div class="dashboard-status" id="dashboardStatus">正在讀取雲端資料…</div>
+    </section>
+
     <!-- =====================
          分隔線
          ===================== -->
@@ -738,7 +755,7 @@
             id="pupuCount"
             class="diaper-number pupu-number"
           >
-            0
+            —
           </span>
 
           <span class="diaper-unit">
@@ -758,7 +775,7 @@
             id="pepeCount"
             class="diaper-number pepe-number"
           >
-            0
+            —
           </span>
 
           <span class="diaper-unit">
@@ -770,6 +787,8 @@
 
       </div>
 
+
+      <div class="dashboard-status" id="diaperStatus">正在讀取今日尿布統計…</div>
 
       <!-- 屁屁按鈕 -->
 
@@ -978,7 +997,7 @@
 		  document.getElementById(
 			"todayTotal"
 		  ).textContent = data.todayTotal;
-
+          loadDashboard();
 
       // =========================
       // 顯示成功
@@ -1037,6 +1056,43 @@
 
 	}
 
+
+    /* 首頁統計載入：Google Apps Script 需支援 action=summary */
+    function loadDashboard() {
+      const status = document.getElementById("dashboardStatus");
+      fetch(API_URL + "?action=summary").then(response => response.json()).then(data => {
+        if (data.success === false) throw new Error(data.error || "統計讀取失敗");
+        if (data.todayTotal !== undefined) document.getElementById("todayTotal").textContent = data.todayTotal;
+        const last = data.lastRecordTime || data.lastRecord;
+        document.getElementById("lastRecordTime").textContent = last ? formatRecordTime(last) : "尚無餵奶紀錄";
+        if (Array.isArray(data.daily)) {
+          const list = document.getElementById("dailySummary");
+          list.innerHTML = '<div class="daily-row head"><span>日期</span><span>奶量</span><span>餵奶次數</span></div>';
+          data.daily.slice(0, 5).forEach(day => {
+            const row = document.createElement("div"); row.className = "daily-row";
+            [day.date || "—", (Number(day.total ?? day.todayTotal ?? 0)) + " CC", (Number(day.feedingCount ?? day.count ?? 0)) + " 次"].forEach(value => { const cell = document.createElement("span"); cell.textContent = value; row.appendChild(cell); });
+            list.appendChild(row);
+          });
+        }
+        status.textContent = "資料已更新";
+      }).catch(error => { console.error("首頁統計讀取失敗：", error); status.textContent = "無法讀取雲端統計，請確認 Apps Script 已提供 action=summary。"; });
+      const diaperStatus = document.getElementById("diaperStatus");
+      fetch(API_URL_PUPU + "?action=summary").then(response => response.json()).then(data => {
+        if (data.success === false) throw new Error(data.error || "尿布統計讀取失敗");
+        if (data.pupu !== undefined) document.getElementById("pupuCount").textContent = data.pupu;
+        if (data.pepe !== undefined) document.getElementById("pepeCount").textContent = data.pepe;
+        diaperStatus.textContent = "今日尿布統計已更新";
+      }).catch(error => {
+        console.error("尿布統計讀取失敗：", error);
+        diaperStatus.textContent = "無法讀取尿布統計，請確認尿布 Apps Script 已部署 action=summary。";
+      });
+    }
+    function formatRecordTime(value) {
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return String(value);
+      return new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
+    }
+    document.addEventListener("DOMContentLoaded", loadDashboard);
 
     /* =========================
        屁屁紀錄
